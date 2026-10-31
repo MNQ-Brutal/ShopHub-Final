@@ -61,6 +61,7 @@ export default function App() {
   const [itemsLoaded, setItemsLoaded] = useState(false)
   const [storesLoaded, setStoresLoaded] = useState(false)
   const [loadTimedOut, setLoadTimedOut] = useState(false)
+  const [searchQuery, setSearchQuery] = useState('')
   const [filterStore, setFilterStore] = useState('All')
   const [filterCategory, setFilterCategory] = useState('All')
   const [showInactive, setShowInactive] = useState(false)
@@ -336,6 +337,10 @@ export default function App() {
   const visibleItems = items.filter(item => {
     if (filterStore !== 'All' && item.primaryStore !== filterStore) return false
     if (filterCategory !== 'All' && item.category !== filterCategory) return false
+    if (searchQuery.trim()) {
+      const q = searchQuery.toLowerCase()
+      if (!item.name.toLowerCase().includes(q) && !(item.notes || '').toLowerCase().includes(q)) return false
+    }
     return true
   })
 
@@ -408,6 +413,25 @@ export default function App() {
                 {darkMode ? '☀️' : '🌙'}
               </button>
             </div>
+          </div>
+
+          <div className="relative mb-2">
+            <svg className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 dark:text-gray-500 pointer-events-none" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-4.35-4.35M17 11A6 6 0 1 1 5 11a6 6 0 0 1 12 0z" />
+            </svg>
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={e => setSearchQuery(e.target.value)}
+              placeholder="Search items…"
+              className="w-full pl-9 pr-8 py-2 text-sm border border-gray-200 dark:border-gray-600 rounded-xl bg-white dark:bg-gray-700 text-gray-800 dark:text-gray-100 placeholder-gray-400 dark:placeholder-gray-500 focus:outline-none focus:border-blue-400"
+            />
+            {searchQuery && (
+              <button
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 dark:text-gray-500 hover:text-gray-600 dark:hover:text-gray-300 text-lg leading-none"
+                onClick={() => setSearchQuery('')}
+              >×</button>
+            )}
           </div>
 
           <div className="flex gap-2 overflow-x-auto pb-1">
