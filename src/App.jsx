@@ -1134,7 +1134,7 @@ function ItemRow({ item, onToggle, onLongPress, onUpdateQuantity, checked = fals
         className="flex-shrink-0 flex items-center justify-center w-11 h-11 -mx-1 cursor-pointer"
         onClick={() => onToggle(item)}
         onTouchStart={e => { e.stopPropagation(); clearTimeout(longPressTimer.current) }}
-        onTouchEnd={e => { e.stopPropagation(); onToggle(item) }}
+        onTouchEnd={e => { e.stopPropagation(); e.preventDefault(); onToggle(item) }}
       >
       <div
         className={`w-6 h-6 rounded-full border-2 flex items-center justify-center transition-colors pointer-events-none ${
