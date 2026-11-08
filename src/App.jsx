@@ -397,35 +397,39 @@ export default function App() {
       {/* Header */}
       <div className="bg-white dark:bg-gray-800 border-b border-gray-200 dark:border-gray-700 sticky top-0 z-10 shadow-sm">
         <div className="max-w-2xl mx-auto px-4 py-3">
-          <div className="flex items-center justify-between mb-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
             <div>
-              <h1 className="text-xl font-bold text-gray-900 dark:text-gray-100">Shopping List</h1>
+              <h1 className="text-xl font-bold whitespace-nowrap text-gray-900 dark:text-gray-100">Shopping List</h1>
               <p className="text-xs text-gray-400 dark:text-gray-500 mt-0.5">{checkedCount} of {totalActive} active items checked</p>
             </div>
-            <div className="flex items-center gap-2">
-              {checkedCount > 0 && (
-                <button
-                  onClick={() => setConfirmClearAll(true)}
-                  className="text-sm bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600 text-gray-600 dark:text-gray-300 px-3 py-1.5 rounded-lg transition-colors"
-                >
-                  Clear All ✓
-                </button>
-              )}
+            <div className="flex items-center gap-1.5 sm:gap-2 ml-auto">
+              <button
+                onClick={() => setHideChecked(v => !v)}
+                aria-pressed={hideChecked}
+                className={`text-xs sm:text-sm whitespace-nowrap px-2.5 sm:px-3 py-1.5 rounded-lg transition-colors font-medium ${
+                  hideChecked
+                    ? 'bg-green-500 hover:bg-green-600 text-white'
+                    : 'bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600 text-gray-600 dark:text-gray-300'
+                }`}
+                title={hideChecked ? 'Checked items hidden — tap to show them' : 'Hide checked items while you shop'}
+              >
+                Shopping Mode
+              </button>
               <button
                 onClick={() => setShowStores(true)}
-                className="text-sm bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600 text-gray-600 dark:text-gray-300 px-3 py-1.5 rounded-lg transition-colors font-medium"
+                className="text-xs sm:text-sm whitespace-nowrap bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600 text-gray-600 dark:text-gray-300 px-2.5 sm:px-3 py-1.5 rounded-lg transition-colors font-medium"
               >
                 Stores
               </button>
               <button
                 onClick={() => setShowGroups(true)}
-                className="text-sm bg-purple-100 dark:bg-purple-900/40 hover:bg-purple-200 dark:hover:bg-purple-900/60 text-purple-700 dark:text-purple-300 px-3 py-1.5 rounded-lg transition-colors font-medium"
+                className="text-xs sm:text-sm whitespace-nowrap bg-purple-100 dark:bg-purple-900/40 hover:bg-purple-200 dark:hover:bg-purple-900/60 text-purple-700 dark:text-purple-300 px-2.5 sm:px-3 py-1.5 rounded-lg transition-colors font-medium"
               >
                 Groups
               </button>
               <button
                 onClick={() => setShowAddForm(true)}
-                className="text-sm bg-blue-500 hover:bg-blue-600 text-white px-3 py-1.5 rounded-lg transition-colors font-medium"
+                className="text-xs sm:text-sm whitespace-nowrap bg-blue-500 hover:bg-blue-600 text-white px-2.5 sm:px-3 py-1.5 rounded-lg transition-colors font-medium"
               >
                 + Add
               </button>
@@ -485,16 +489,6 @@ export default function App() {
             >
               {showInactive ? 'Hide Inactive' : 'Show Inactive'}
             </button>
-            <button
-              onClick={() => setHideChecked(v => !v)}
-              className={`text-sm px-3 py-1.5 rounded-lg flex-shrink-0 transition-colors ${
-                hideChecked
-                  ? 'bg-gray-700 dark:bg-gray-200 text-white dark:text-gray-800'
-                  : 'bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-600'
-              }`}
-            >
-              {hideChecked ? 'Show Checked' : 'Unchecked Only'}
-            </button>
           </div>
         </div>
       </div>
@@ -553,6 +547,17 @@ export default function App() {
             </div>
           )
         })}
+
+        {items.some(i => i.checked) && (
+          <div className="flex justify-center pt-2 pb-6">
+            <button
+              onClick={() => setConfirmClearAll(true)}
+              className="text-xs text-gray-400 dark:text-gray-500 hover:text-gray-600 dark:hover:text-gray-300 underline underline-offset-2 px-3 py-2"
+            >
+              Uncheck all items
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Activated toast */}
