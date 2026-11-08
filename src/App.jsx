@@ -65,9 +65,14 @@ export default function App() {
   const [filterStore, setFilterStore] = useState('All')
   const [filterCategory, setFilterCategory] = useState('All')
   const [showInactive, setShowInactive] = useState(false)
+  const [hideChecked, setHideChecked] = useState(() => localStorage.getItem('hideChecked') === 'true')
+  useEffect(() => { localStorage.setItem('hideChecked', hideChecked) }, [hideChecked])
   const [contextMenu, setContextMenu] = useState(null)
   const [storePicker, setStorePicker] = useState(null)
   const [confirmDelete, setConfirmDelete] = useState(null)
+  const [confirmClearAll, setConfirmClearAll] = useState(false)
+  const [undoSnapshot, setUndoSnapshot] = useState(null)
+  const undoTimerRef = useRef(null)
   const [showAddForm, setShowAddForm] = useState(false)
   const [editingItem, setEditingItem] = useState(null)
   const [form, setForm] = useState(BLANK_FORM)
@@ -206,11 +211,30 @@ export default function App() {
   }
 
   async function clearAll() {
+    setConfirmClearAll(false)
     const checked = items.filter(i => i.checked)
+    if (checked.length === 0) return
     const batch = writeBatch(db)
     checked.forEach(i => batch.update(doc(db, 'items', i.id), { checked: false }))
     await batch.commit()
+    clearTimeout(undoTimerRef.current)
+    setUndoSnapshot(checked.map(i => i.id))
+    undoTimerRef.current = setTimeout(() => setUndoSnapshot(null), 5000)
   }
+
+  async function undoClearAll() {
+    const ids = undoSnapshot
+    clearTimeout(undoTimerRef.current)
+    setUndoSnapshot(null)
+    if (!ids?.length) return
+    // Skip items deleted since the clear, or the batch would fail.
+    const existing = new Set(items.map(i => i.id))
+    const batch = writeBatch(db)
+    ids.filter(id => existing.has(id)).forEach(id => batch.update(doc(db, 'items', id), { checked: true }))
+    await batch.commit()
+  }
+
+  useEffect(() => () => clearTimeout(undoTimerRef.current), [])
 
   async function handleDragEnd(event, storeUnchecked) {
     const { active, over } = event
@@ -381,7 +405,7 @@ export default function App() {
             <div className="flex items-center gap-2">
               {checkedCount > 0 && (
                 <button
-                  onClick={clearAll}
+                  onClick={() => setConfirmClearAll(true)}
                   className="text-sm bg-gray-100 dark:bg-gray-700 hover:bg-gray-200 dark:hover:bg-gray-600 text-gray-600 dark:text-gray-300 px-3 py-1.5 rounded-lg transition-colors"
                 >
                   Clear All ✓
@@ -461,6 +485,16 @@ export default function App() {
             >
               {showInactive ? 'Hide Inactive' : 'Show Inactive'}
             </button>
+            <button
+              onClick={() => setHideChecked(v => !v)}
+              className={`text-sm px-3 py-1.5 rounded-lg flex-shrink-0 transition-colors ${
+                hideChecked
+                  ? 'bg-gray-700 dark:bg-gray-200 text-white dark:text-gray-800'
+                  : 'bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300 hover:bg-gray-200 dark:hover:bg-gray-600'
+              }`}
+            >
+              {hideChecked ? 'Show Checked' : 'Unchecked Only'}
+            </button>
           </div>
         </div>
       </div>
@@ -482,7 +516,8 @@ export default function App() {
           const activeChecked = storeItems.filter(i => i.active && i.checked)
           const inactive = storeItems.filter(i => !i.active)
 
-          const hasContent = activeUnchecked.length > 0 || activeChecked.length > 0 || (showInactive && inactive.length > 0)
+          const visibleChecked = hideChecked ? [] : activeChecked
+          const hasContent = activeUnchecked.length > 0 || visibleChecked.length > 0 || (showInactive && inactive.length > 0)
           if (!hasContent) return null
 
           return (
@@ -501,12 +536,12 @@ export default function App() {
                     ))}
                   </SortableContext>
                 </DndContext>
-                {activeChecked.map(item => (
+                {visibleChecked.map(item => (
                   <ItemRow key={item.id} item={item} onToggle={toggleCheck} onLongPress={openContextMenu} onUpdateQuantity={updateQuantity} checked />
                 ))}
                 {showInactive && inactive.length > 0 && (
                   <>
-                    {(activeUnchecked.length > 0 || activeChecked.length > 0) && (
+                    {(activeUnchecked.length > 0 || visibleChecked.length > 0) && (
                       <div className="px-4 py-1 bg-gray-50 dark:bg-gray-700/50 text-xs text-gray-400 dark:text-gray-500 uppercase tracking-wide">Inactive</div>
                     )}
                     {inactive.map(item => (
@@ -524,6 +559,41 @@ export default function App() {
       {activatedGroup && (
         <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 bg-gray-900 dark:bg-gray-100 text-white dark:text-gray-900 text-sm px-4 py-2.5 rounded-xl shadow-lg">
           ✓ "{activatedGroup}" added to list
+        </div>
+      )}
+
+      {/* Undo Clear All toast */}
+      {undoSnapshot && (
+        <div className={`fixed ${activatedGroup ? 'bottom-20' : 'bottom-6'} left-1/2 -translate-x-1/2 z-50 flex items-center gap-4 bg-gray-900 dark:bg-gray-100 text-white dark:text-gray-900 text-sm pl-4 pr-2 py-1.5 rounded-xl shadow-lg whitespace-nowrap`}>
+          <span>Cleared {undoSnapshot.length} item{undoSnapshot.length === 1 ? '' : 's'}</span>
+          <button
+            onClick={undoClearAll}
+            className="font-semibold text-blue-300 dark:text-blue-600 px-3 py-1.5 rounded-lg hover:bg-white/10 dark:hover:bg-black/10 transition-colors"
+          >
+            Undo
+          </button>
+        </div>
+      )}
+
+      {/* Clear All Confirm Modal */}
+      {confirmClearAll && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-6" onClick={() => setConfirmClearAll(false)}>
+          <div className="bg-white dark:bg-gray-800 rounded-2xl w-full max-w-sm overflow-hidden shadow-2xl" onClick={e => e.stopPropagation()}>
+            <div className="px-5 py-5">
+              <p className="font-semibold text-gray-900 dark:text-gray-100 text-base">Clear all checked items?</p>
+              <p className="text-sm text-gray-500 dark:text-gray-400 mt-1 leading-snug">
+                {items.filter(i => i.checked).length} item{items.filter(i => i.checked).length === 1 ? '' : 's'} will be unchecked. You can undo this for a few seconds.
+              </p>
+            </div>
+            <div className="flex border-t border-gray-100 dark:border-gray-700">
+              <button className="flex-1 py-3.5 text-sm text-gray-500 dark:text-gray-400 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors" onClick={() => setConfirmClearAll(false)}>
+                Cancel
+              </button>
+              <button className="flex-1 py-3.5 text-sm font-medium text-blue-500 hover:bg-blue-50 dark:hover:bg-blue-900/20 transition-colors border-l border-gray-100 dark:border-gray-700" onClick={clearAll}>
+                Clear All
+              </button>
+            </div>
+          </div>
         </div>
       )}
 
