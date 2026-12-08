@@ -145,7 +145,7 @@ export default function App() {
   }, [contextMenu])
 
   // The undo toast stays up for UNDO_MS after the last action or undo.
-  const UNDO_MS = 5000
+  const UNDO_MS = 10000
   function armUndoTimer() {
     clearTimeout(undoTimerRef.current)
     undoTimerRef.current = setTimeout(() => setUndoStack([]), UNDO_MS)
