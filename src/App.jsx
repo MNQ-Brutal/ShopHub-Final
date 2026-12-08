@@ -71,7 +71,8 @@ export default function App() {
   const [storePicker, setStorePicker] = useState(null)
   const [confirmDelete, setConfirmDelete] = useState(null)
   const [confirmClearAll, setConfirmClearAll] = useState(false)
-  const [undoSnapshot, setUndoSnapshot] = useState(null)
+  // Recent undoable actions, newest last: { label, restore }
+  const [undoStack, setUndoStack] = useState([])
   const undoTimerRef = useRef(null)
   const [showAddForm, setShowAddForm] = useState(false)
   const [editingItem, setEditingItem] = useState(null)
@@ -143,17 +144,54 @@ export default function App() {
     return () => { window.removeEventListener('click', dismiss); window.removeEventListener('scroll', dismiss) }
   }, [contextMenu])
 
+  // The undo toast stays up for UNDO_MS after the last action or undo.
+  const UNDO_MS = 5000
+  function armUndoTimer() {
+    clearTimeout(undoTimerRef.current)
+    undoTimerRef.current = setTimeout(() => setUndoStack([]), UNDO_MS)
+  }
+
+  function pushUndo(entry) {
+    setUndoStack(s => [...s, entry])
+    armUndoTimer()
+  }
+
+  async function undoLast() {
+    const entry = undoStack[undoStack.length - 1]
+    if (!entry) return
+    const rest = undoStack.slice(0, -1)
+    setUndoStack(rest)
+    if (rest.length) armUndoTimer()
+    else clearTimeout(undoTimerRef.current)
+    try {
+      await entry.restore()
+    } catch (err) {
+      // e.g. the item was deleted in the meantime
+      console.error('Undo failed', err)
+    }
+  }
+
   async function toggleCheck(item) {
     const checking = !item.checked
     const updates = { checked: checking }
+    const previous = { checked: item.checked }
     // When checking off a pushed item, immediately revert it to its original
     // store so it rests under its first store grouping.
     if (checking && item.pushed) {
       updates.primaryStore = item.secondaryStore
       updates.secondaryStore = item.primaryStore
       updates.pushed = false
+      Object.assign(previous, {
+        primaryStore: item.primaryStore,
+        secondaryStore: item.secondaryStore,
+        pushed: true,
+      })
     }
     await updateDoc(doc(db, 'items', item.id), updates)
+    pushUndo({
+      label: `${checking ? 'Checked' : 'Unchecked'} “${item.name}”`,
+      restore: () => updateDoc(doc(db, 'items', item.id), previous),
+    })
   }
 
   async function toggleActive(item) {
@@ -217,24 +255,24 @@ export default function App() {
     const batch = writeBatch(db)
     checked.forEach(i => batch.update(doc(db, 'items', i.id), { checked: false }))
     await batch.commit()
-    clearTimeout(undoTimerRef.current)
-    setUndoSnapshot(checked.map(i => i.id))
-    undoTimerRef.current = setTimeout(() => setUndoSnapshot(null), 5000)
-  }
-
-  async function undoClearAll() {
-    const ids = undoSnapshot
-    clearTimeout(undoTimerRef.current)
-    setUndoSnapshot(null)
-    if (!ids?.length) return
-    // Skip items deleted since the clear, or the batch would fail.
-    const existing = new Set(items.map(i => i.id))
-    const batch = writeBatch(db)
-    ids.filter(id => existing.has(id)).forEach(id => batch.update(doc(db, 'items', id), { checked: true }))
-    await batch.commit()
+    const ids = checked.map(i => i.id)
+    pushUndo({
+      label: `Cleared ${ids.length} item${ids.length === 1 ? '' : 's'}`,
+      restore: async () => {
+        // Skip items deleted since the clear, or the batch would fail.
+        const existing = new Set(itemsRef.current.map(i => i.id))
+        const undoBatch = writeBatch(db)
+        ids.filter(id => existing.has(id)).forEach(id => undoBatch.update(doc(db, 'items', id), { checked: true }))
+        await undoBatch.commit()
+      },
+    })
   }
 
   useEffect(() => () => clearTimeout(undoTimerRef.current), [])
+
+  // Latest items for undo closures, which outlive the render they were made in.
+  const itemsRef = useRef(items)
+  useEffect(() => { itemsRef.current = items }, [items])
 
   async function handleDragEnd(event, storeUnchecked) {
     const { active, over } = event
@@ -567,15 +605,15 @@ export default function App() {
         </div>
       )}
 
-      {/* Undo Clear All toast */}
-      {undoSnapshot && (
-        <div className={`fixed ${activatedGroup ? 'bottom-20' : 'bottom-6'} left-1/2 -translate-x-1/2 z-50 flex items-center gap-4 bg-gray-900 dark:bg-gray-100 text-white dark:text-gray-900 text-sm pl-4 pr-2 py-1.5 rounded-xl shadow-lg whitespace-nowrap`}>
-          <span>Cleared {undoSnapshot.length} item{undoSnapshot.length === 1 ? '' : 's'}</span>
+      {/* Undo toast: each tap undoes the most recent action */}
+      {undoStack.length > 0 && (
+        <div className={`fixed ${activatedGroup ? 'bottom-20' : 'bottom-6'} left-1/2 -translate-x-1/2 z-50 flex items-center gap-3 bg-gray-900 dark:bg-gray-100 text-white dark:text-gray-900 text-sm pl-4 pr-2 py-1.5 rounded-xl shadow-lg w-max max-w-[calc(100vw-2rem)]`}>
+          <span className="truncate min-w-0">{undoStack[undoStack.length - 1].label}</span>
           <button
-            onClick={undoClearAll}
-            className="font-semibold text-blue-300 dark:text-blue-600 px-3 py-1.5 rounded-lg hover:bg-white/10 dark:hover:bg-black/10 transition-colors"
+            onClick={undoLast}
+            className="flex-shrink-0 font-semibold text-blue-300 dark:text-blue-600 px-3 py-2 rounded-lg hover:bg-white/10 dark:hover:bg-black/10 transition-colors whitespace-nowrap"
           >
-            Undo
+            Undo{undoStack.length > 1 ? ` (${undoStack.length})` : ''}
           </button>
         </div>
       )}
