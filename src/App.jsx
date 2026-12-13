@@ -21,6 +21,7 @@ const COLOR_OPTIONS = [
 ]
 
 const BLANK_FORM = { name: '', primaryStore: 'Walmart', category: 'Pantry', notes: '', secondaryStore: '', quantity: '', image: '' }
+const normalizeName = s => s.trim().toLowerCase().replace(/\s+/g, ' ')
 const itemToForm = item => ({
   name: item.name,
   primaryStore: item.primaryStore,
@@ -77,6 +78,7 @@ export default function App() {
   const [showAddForm, setShowAddForm] = useState(false)
   const [editingItem, setEditingItem] = useState(null)
   const [form, setForm] = useState(BLANK_FORM)
+  const savingRef = useRef(false)
 
   // Dark mode
   const [darkMode, setDarkMode] = useState(() => localStorage.getItem('darkMode') === 'true')
@@ -218,34 +220,57 @@ export default function App() {
     setConfirmDelete(null)
   }
 
-  async function addItem() {
-    if (!form.name.trim()) return
-    if (editingItem) {
-      await updateDoc(doc(db, 'items', editingItem.id), {
-        name: form.name.trim(),
-        primaryStore: form.primaryStore,
-        secondaryStore: form.secondaryStore || null,
-        category: form.category,
-        notes: form.notes.trim() || null,
-        quantity: form.quantity.trim() || null,
-        image: form.image || null,
-      })
-      setEditingItem(null)
-    } else {
-      await addDoc(collection(db, 'items'), {
-        name: form.name.trim(),
-        primaryStore: form.primaryStore,
-        secondaryStore: form.secondaryStore || null,
-        category: form.category,
-        notes: form.notes.trim() || null,
-        quantity: form.quantity.trim() || null,
-        image: form.image || null,
-        active: true,
-        checked: false,
-      })
-    }
-    setForm(BLANK_FORM)
+  // Another item with the same name (ignoring case and extra spaces) at the same
+  // store. The same name at different stores is allowed on purpose, e.g. one
+  // item listed at Kroger and Walmart with different notes.
+  const duplicateOfForm = showAddForm && form.name.trim()
+    ? items.find(i =>
+        i.id !== editingItem?.id &&
+        i.primaryStore === form.primaryStore &&
+        normalizeName(i.name) === normalizeName(form.name))
+    : null
+
+  function closeItemForm() {
     setShowAddForm(false)
+    setEditingItem(null)
+    setForm(BLANK_FORM)
+  }
+
+  async function addItem() {
+    if (!form.name.trim() || duplicateOfForm) return
+    // Ignore repeat taps/Enter presses while a save is in flight. Without this,
+    // a slow connection meant every extra tap created another copy.
+    if (savingRef.current) return
+    savingRef.current = true
+    const fields = {
+      name: form.name.trim(),
+      primaryStore: form.primaryStore,
+      secondaryStore: form.secondaryStore || null,
+      category: form.category,
+      notes: form.notes.trim() || null,
+      quantity: form.quantity.trim() || null,
+      image: form.image || null,
+      // Adding or editing an item means you want it: put it on the list.
+      active: true,
+      checked: false,
+    }
+    const editing = editingItem
+    // Close right away; Firestore applies the write locally and syncs in the background.
+    closeItemForm()
+    try {
+      if (editing) {
+        await updateDoc(doc(db, 'items', editing.id), fields)
+      } else {
+        await addDoc(collection(db, 'items'), fields)
+      }
+    } finally {
+      savingRef.current = false
+    }
+  }
+
+  async function putExistingOnList(item) {
+    closeItemForm()
+    await updateDoc(doc(db, 'items', item.id), { active: true, checked: false })
   }
 
   async function clearAll() {
@@ -753,10 +778,28 @@ export default function App() {
                   type="text"
                   value={form.name}
                   onChange={e => setForm(f => ({ ...f, name: e.target.value }))}
-                  onKeyDown={e => e.key === 'Enter' && addItem()}
+                  onKeyDown={e => { if (e.key === 'Enter' && !e.repeat) { e.preventDefault(); addItem() } }}
                   placeholder="e.g. Organic Apples"
-                  className="w-full border border-gray-200 dark:border-gray-600 rounded-lg px-3 py-2 text-sm text-gray-800 dark:text-gray-100 bg-white dark:bg-gray-700 placeholder-gray-400 dark:placeholder-gray-500 focus:outline-none focus:border-blue-400"
+                  className={`w-full border rounded-lg px-3 py-2 text-sm text-gray-800 dark:text-gray-100 bg-white dark:bg-gray-700 placeholder-gray-400 dark:placeholder-gray-500 focus:outline-none ${
+                    duplicateOfForm ? 'border-amber-400 focus:border-amber-500' : 'border-gray-200 dark:border-gray-600 focus:border-blue-400'
+                  }`}
                 />
+                {duplicateOfForm && (
+                  <div className="mt-2 rounded-lg bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 px-3 py-2.5">
+                    <p className="text-xs text-amber-800 dark:text-amber-300 leading-snug">
+                      “{duplicateOfForm.name}” already exists at {duplicateOfForm.primaryStore}
+                      {!duplicateOfForm.active ? ' (inactive)' : duplicateOfForm.checked ? ' (checked)' : ' and is on the list'}.
+                    </p>
+                    {!editingItem && (!duplicateOfForm.active || duplicateOfForm.checked) && (
+                      <button
+                        onClick={() => putExistingOnList(duplicateOfForm)}
+                        className="mt-2 text-xs font-medium text-white bg-amber-500 hover:bg-amber-600 px-3 py-1.5 rounded-lg transition-colors"
+                      >
+                        Put it on the list
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
               <div>
                 <label className="text-xs text-gray-500 dark:text-gray-400 font-medium mb-1 block">Store</label>
@@ -845,10 +888,10 @@ export default function App() {
               </button>
               <button
                 className={`flex-1 py-3.5 text-sm font-medium transition-colors border-l border-gray-100 dark:border-gray-700 ${
-                  form.name.trim() ? 'text-blue-500 hover:bg-blue-50 dark:hover:bg-blue-900/20' : 'text-gray-300 dark:text-gray-600'
+                  form.name.trim() && !duplicateOfForm ? 'text-blue-500 hover:bg-blue-50 dark:hover:bg-blue-900/20' : 'text-gray-300 dark:text-gray-600'
                 }`}
                 onClick={addItem}
-                disabled={!form.name.trim()}
+                disabled={!form.name.trim() || !!duplicateOfForm}
               >
                 {editingItem ? 'Save Changes' : 'Add Item'}
               </button>
